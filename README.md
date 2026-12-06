@@ -15,7 +15,7 @@ Press `\?` (`<Leader>?`) in Normal or Visual mode to see the shortcuts available
     * [Powerline fonts](https://github.com/powerline/fonts)
     * [vim-gtk](https://stackoverflow.com/questions/11489428/how-can-i-make-vim-paste-from-and-copy-to-the-systems-clipboard)
     * [opencode](https://formulae.brew.sh/formula/opencode)
-    * [GCM](https://formulae.brew.sh/cask/git-credential-manager)
+    * [GitHub CLI](https://formulae.brew.sh/formula/gh)
     * [lazygit](https://formulae.brew.sh/formula/lazygit)
     * [git-delta](https://dandavison.github.io/delta/get-started.html)
     * [zellij](https://formulae.brew.sh/formula/zellij)
