@@ -173,7 +173,24 @@ function! s:RecordInheritedCommandHeight() abort
   endif
 endfunction
 
-function! s:RefreshFooter() abort
+function! s:FooterRowText() abort
+  return trim(join(map(range(1, &columns), 'screenstring(&lines, v:val)'), ''))
+endfunction
+
+function! s:RecoverFooterAfterCallback() abort
+  if g:vim_config_key_hints_footer == 0 || !get(g:, 'vim_config_key_hints_statusline', 1)
+    return
+  endif
+  " The footer's first key is in column two. Only recover on a blank row.
+  if empty(trim(screenstring(&lines, 2))) && empty(s:FooterRowText())
+    call s:RefreshFooter(1)
+    if get(popup_getpos(g:vim_config_key_hints_footer), 'visible', 0)
+      redraw
+    endif
+  endif
+endfunction
+
+function! s:RefreshFooter(...) abort
   if !get(g:, 'vim_config_key_hints_statusline', 1)
     call s:HideFooter()
     if get(t:, 'vim_config_key_hints_raised_cmdheight', 0)
@@ -226,7 +243,7 @@ function! s:RefreshFooter() abort
   let l:position = popup_getpos(l:footer)
   if !empty(l:position) && !l:position.visible && exists('*screenstring')
     " Leave multiline command output visible until Vim clears the last row.
-    let l:bottom = trim(join(map(range(1, &columns), 'screenstring(&lines, v:val)'), ''))
+    let l:bottom = s:FooterRowText()
     if !empty(l:bottom) && l:bottom !=# trim(get(getbufline(winbufnr(l:footer), 1), 0, ''))
       return
     endif
@@ -239,7 +256,7 @@ function! s:RefreshFooter() abort
           \ }))
     return
   endif
-  if getbufline(winbufnr(l:footer), 1) !=# [l:text]
+  if get(a:, 1, 0) || getbufline(winbufnr(l:footer), 1) !=# [l:text]
     call popup_settext(l:footer, [{'text': l:text, 'props': l:props}])
   endif
   if l:position.line != &lines || l:position.width != &columns
@@ -304,6 +321,9 @@ augroup VimConfigKeyHints
   autocmd!
   if exists('*popup_create') && exists('##SafeState')
     autocmd SafeState,VimResized * call <SID>RefreshFooter()
+    if exists('##SafeStateAgain') && exists('*screenstring')
+      autocmd SafeStateAgain * call <SID>RecoverFooterAfterCallback()
+    endif
     autocmd CmdlineEnter * call <SID>HideFooter()
     autocmd TabNew * call <SID>RecordInheritedCommandHeight()
   endif
