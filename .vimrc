@@ -131,7 +131,6 @@ set foldlevelstart=20
 vnoremap <Leader>cp "+y
 nnoremap <Leader>p :let @+=expand('%:.')<CR>
 vnoremap // y/\V<C-R>=escape(@",'/\')<CR><CR>
-nnoremap <Leader>ra :%s//
 nnoremap <Leader>d :call DiffYankAndClipboard()<CR>
 nnoremap <Leader>gf :call OpenGithubFile()<CR>
 

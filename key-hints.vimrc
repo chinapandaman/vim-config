@@ -13,7 +13,7 @@ let s:file_context = [
       \ [':MarkdownPreview', 'Preview Markdown in the browser', '', {-> &filetype ==# 'markdown' && s:NamedFile() && exists(':MarkdownPreview') == 2}],
       \ ['za', 'Toggle the YAML fold under the cursor', 'Fold', {-> &filetype ==# 'yaml' && foldlevel('.') > 0}],
       \ ['gx', 'Open the link under the cursor', 'Open link', {-> s:CursorOnLink()}],
-      \ ['<Leader>ra', 'Replace all matches of the last search', 'Replace', {-> &modifiable && !empty(@/)}],
+      \ ['<Leader>ra', 'Find and replace in the current buffer', 'Find & replace', {-> &modifiable && exists(':FindReplace') == 2}],
       \ ]
 let s:file = [
       \ ['<Leader>o', 'Open the symbol outline', v:null, {-> exists(':CocOutline') == 2 && s:CocProvider('documentSymbol')}],
@@ -35,6 +35,16 @@ let s:search = [
       \ ['<Leader>r', 'Toggle regex matching', 'Regex', {-> 1}],
       \ ['<Leader>c', 'Toggle case sensitivity', 'Case', {-> 1}],
       \ ['o', 'Open the selected result', 'Open result', {-> !empty(SearchResultLocation())}],
+      \ ]
+let s:replace = [
+      \ ['<Tab>', 'Switch between Find and Replace', v:null, {-> 1}],
+      \ ['<CR>', 'Go to the next match', v:null, {-> 1}],
+      \ ['<C-K>', 'Go to the previous match', v:null, {-> 1}],
+      \ ['<C-X>', 'Toggle regex matching', v:null, {-> 1}],
+      \ ['<C-T>', 'Toggle case sensitivity', v:null, {-> 1}],
+      \ ['<C-R>', 'Replace the selected match', v:null, {-> 1}],
+      \ ['<C-A>', 'Replace every match in the buffer', v:null, {-> 1}],
+      \ ['q', 'Close find and replace', v:null, {-> 1}],
       \ ]
 let s:tree = [
       \ ['+', 'Widen NERDTree', 'Widen', {-> winwidth(0) < &columns}],
@@ -81,6 +91,12 @@ function! s:DisplayKey(key) abort
   if a:key ==# '<CR>'
     return 'Enter'
   endif
+  if a:key ==# '<Tab>'
+    return 'Tab'
+  endif
+  if a:key =~# '^<C-'
+    return substitute(a:key, '^<C-\(.\)>$', 'Ctrl-\1', '')
+  endif
   let l:leader = get(g:, 'mapleader', '\')
   let l:prefix = empty(l:leader) || l:leader ==# '\' ? '\' : keytrans(l:leader)
   return stridx(a:key, '<Leader>') == 0 ? l:prefix . strpart(a:key, 8) : a:key
@@ -92,6 +108,8 @@ function! s:Hints(mode, compact) abort
   endif
   if a:mode ==# 'x'
     let l:items = s:visual
+  elseif exists('b:vim_config_replace')
+    let l:items = s:replace
   elseif exists('b:search_root')
     let l:items = s:search + s:common
   elseif &filetype ==# 'nerdtree'
@@ -260,6 +278,9 @@ function! s:Show(mode) abort
   endif
 
   let l:title = a:mode ==# 'x' ? 'Visual' : (exists('b:search_root') ? 'Workspace search' : 'Normal')
+  if exists('b:vim_config_replace') && a:mode ==# 'n'
+    let l:title = 'Find and replace'
+  endif
   let l:maxheight = max([1, &lines - &cmdheight - 5])
   let l:scroll = len(l:lines) > l:maxheight ? ' · j/k scroll' : ''
   call popup_create(l:lines, {
