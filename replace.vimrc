@@ -47,22 +47,25 @@ function! s:OpenReplace() abort
         \ 'pattern': '', 'tick': -1, 'matches': [], 'index': -1, 'highlights': [],
         \ }
   call setwinvar(l:target, 'vim_config_replace_panel', bufnr('%'))
+  let l:leader = get(g:, 'mapleader', '\')
+  let l:leader = empty(l:leader) || l:leader ==# '\' ? '\' : keytrans(l:leader)
   call setline(1, [s:find_label . l:find, s:replace_label, '',
-        \ 'Tab Field · Enter Next · Ctrl-K Previous · Esc, q Close',
-        \ 'Ctrl-X Regex · Ctrl-T Case · Ctrl-R Replace · Ctrl-A All', ''])
+        \ 'Tab Field · Enter Next · Esc for actions · q Close',
+        \ printf('N Prev · %sx Regex · %sc Case · %ss Replace · %sS All · %su Clear',
+        \ l:leader, l:leader, l:leader, l:leader, l:leader), ''])
   call matchadd('Title', '^\%(Find\|Replace\):')
 
   nnoremap <silent> <buffer> <Tab> <Cmd>call <SID>NextField()<CR>
   inoremap <silent> <buffer> <Tab> <Cmd>call <SID>NextField()<CR>
-  inoremap <silent> <buffer> <C-U> <Cmd>call <SID>ClearReplaceField()<CR>
+  inoremap <silent> <buffer> <CR> <Cmd>call <SID>ReplaceAction('next')<CR>
+  nnoremap <silent> <buffer> <Leader>u <Cmd>call <SID>ClearReplaceField()<CR>
   inoremap <expr> <buffer> <BS> line('.') <= 2 && col('.') <= strlen(s:find_label) + 1 ? '' : "\<BS>"
   nnoremap <silent> <buffer> q <Cmd>call <SID>CloseReplace()<CR>
   nnoremap <silent> <buffer> <Esc> <Cmd>call <SID>CloseReplace()<CR>
   nnoremap <silent> <buffer> <Leader>ra <Cmd>call <SID>CloseReplace()<CR>
-  for [l:key, l:action] in [['<CR>', 'next'], ['<C-K>', 'previous'], ['<C-X>', 'regex'],
-        \ ['<C-T>', 'case'], ['<C-R>', 'one'], ['<C-A>', 'all']]
+  for [l:key, l:action] in [['<CR>', 'next'], ['N', 'previous'], ['<Leader>x', 'regex'],
+        \ ['<Leader>c', 'case'], ['<Leader>s', 'one'], ['<Leader>S', 'all']]
     execute 'nnoremap <silent> <buffer> ' . l:key . ' <Cmd>call <SID>ReplaceAction(' . string(l:action) . ')<CR>'
-    execute 'inoremap <silent> <buffer> ' . l:key . ' <Cmd>call <SID>ReplaceAction(' . string(l:action) . ')<CR>'
   endfor
 
   augroup VimConfigReplacePanel
@@ -97,7 +100,7 @@ function! s:ClearReplaceField() abort
   if line('.') <= 2
     let l:label = line('.') == 1 ? s:find_label : s:replace_label
     call setline('.', l:label)
-    call cursor(line('.'), strlen(l:label) + 1)
+    startinsert!
   endif
 endfunction
 

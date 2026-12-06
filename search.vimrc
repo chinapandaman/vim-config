@@ -1,8 +1,29 @@
+scriptencoding utf-8
+
 " Editable search fields occupy lines 1-5; results start after the help/status.
 let s:search_header_lines = 8
+let s:search_text_fields = [1, 4, 5]
+let s:search_field_labels = {1: 'Search: ', 4: 'Include: ', 5: 'Exclude: '}
+
+function! s:FindSearchPanel() abort
+  let l:panel = {'buffer': -1, 'preview': -1}
+  for l:buffer in getbufinfo()
+    if getbufvar(l:buffer.bufnr, '&buftype') !=# 'nofile'
+      continue
+    endif
+    if has_key(l:buffer.variables, 'search_root') && has_key(l:buffer.variables, 'search_target_winid')
+      let l:panel.buffer = l:buffer.bufnr
+    elseif has_key(l:buffer.variables, 'search_preview_file') || get(l:buffer.variables, 'vim_config_search_preview', 0)
+      let l:panel.preview = l:buffer.bufnr
+    endif
+  endfor
+  return l:panel
+endfunction
+
+let s:search_panel = s:FindSearchPanel()
 
 function! SearchBuffer()
-  if bufexists('search') || bufexists('search-preview')
+  if bufexists(s:search_panel.buffer) || bufexists(s:search_panel.preview)
     call CloseSearchBuffers()
     return
   endif
@@ -16,9 +37,17 @@ function! SearchBuffer()
     endif
   endif
 
-  vnew
-  file search
-  setlocal buftype=nofile bufhidden=hide noswapfile nobuflisted nowrap
+  let l:preferred_height = max([s:search_header_lines + 8, &lines * 3 / 5])
+  let l:height = min([l:preferred_height, max([1, &lines - &cmdheight - 4])])
+  execute 'botright ' . l:height . 'split'
+  execute 'keepalt buffer ' . s:NewSearchScratch()
+  let s:search_panel.buffer = bufnr('%')
+  silent! keepalt file [Advanced\ search]
+  setlocal winfixheight nonumber norelativenumber signcolumn=no foldcolumn=0 nowrap
+  setlocal cursorline nospell noautoindent nosmartindent nocindent
+  let b:autopairs_enabled = 0
+  let b:coc_enabled = 0
+  let b:auto_save = 0
   let b:search_root = l:root
   let b:search_target_winid = l:target_winid
   let b:search_locations = []
@@ -27,32 +56,68 @@ function! SearchBuffer()
 
   " Search is line-oriented. Seed it with the first line of the clipboard.
   let l:clipboard = split(getreg('+'), "\n", 1)
-  call setline(1, ['Search: ' . get(l:clipboard, 0, ''),
-        \ 'Regex: off', 'Match case: off', 'Include: ', 'Exclude: ',
-        \ 'Enter: search/toggle | <Leader>r: regex | <Leader>c: case | o: open',
-        \ 'Root: ' . b:search_root, 'Status: edit fields above, then press Enter'])
-  call cursor(1, strlen('Search: ') + 1)
+  call setline(1, [s:search_field_labels[1] . get(l:clipboard, 0, ''),
+        \ 'Regex: off', 'Match case: off', s:search_field_labels[4], s:search_field_labels[5],
+        \ 'Tab Field · Enter Search · o Open · q Close',
+        \ 'Root: ' . b:search_root, 'Status: enter a search term, then press Enter'])
+  call matchadd('Title', '\%<6l^\%(Search\|Regex\|Match case\|Include\|Exclude\):')
+  call cursor(1, strlen(s:search_field_labels[1]) + 1)
 
   nnoremap <silent> <buffer> <CR> :call SearchEnter()<CR>
   inoremap <silent> <buffer> <CR> <Esc>:call ExecuteSearch()<CR>
+  nnoremap <silent> <buffer> <Tab> <Cmd>call <SID>NextSearchField()<CR>
+  inoremap <silent> <buffer> <Tab> <Cmd>call <SID>NextSearchField()<CR>
+  nnoremap <silent> <buffer> <Leader>u <Cmd>call <SID>ClearSearchField()<CR>
+  nnoremap <silent> <buffer> <Leader>x <Cmd>call ToggleSearchOption(2)<CR>
   nnoremap <silent> <buffer> <Leader>r :call ToggleSearchOption(2)<CR>
   nnoremap <silent> <buffer> <Leader>c :call ToggleSearchOption(3)<CR>
   nnoremap <silent> <buffer> o :call OpenFileFromSearchResult()<CR>
+  nnoremap <silent> <buffer> q <Cmd>call CloseSearchBuffers()<CR>
 
   augroup SearchPreview
     autocmd! * <buffer>
     " Preview filetype detection must be able to trigger FileType and Syntax.
     autocmd CursorMoved <buffer> ++nested call PreviewSearchResult()
   augroup END
+  call s:SearchPreviewWindow()
 endfunction
 
 function! CloseSearchBuffers()
-  for l:buffer_name in ['search-preview', 'search']
-    let l:bufnr = bufnr(l:buffer_name)
-    if l:bufnr != -1
+  let l:buffers = [s:search_panel.preview, s:search_panel.buffer]
+  let l:target = getbufvar(s:search_panel.buffer, 'search_target_winid', -1)
+  let l:in_panel = index(l:buffers, bufnr('%')) >= 0
+  let s:search_panel = {'buffer': -1, 'preview': -1}
+  for l:bufnr in l:buffers
+    if bufexists(l:bufnr)
       execute 'bwipeout! ' . l:bufnr
     endif
   endfor
+  if l:in_panel && l:target > 0
+    call win_gotoid(l:target)
+  endif
+endfunction
+
+function! s:NextSearchField() abort
+  let l:field = s:search_text_fields[(index(s:search_text_fields, line('.')) + 1) % len(s:search_text_fields)]
+  call cursor(l:field, strlen(getline(l:field)) + 1)
+  startinsert!
+endfunction
+
+function! s:ClearSearchField() abort
+  let l:label = get(s:search_field_labels, line('.'), '')
+  if !empty(l:label)
+    call setline('.', l:label)
+    startinsert!
+  endif
+endfunction
+
+function! s:NewSearchScratch() abort
+  " Allocate unlisted buffers without running hooks meant for file buffers.
+  noautocmd let l:buffer = bufadd('')
+  call setbufvar(l:buffer, '&buftype', 'nofile')
+  call setbufvar(l:buffer, '&bufhidden', 'hide')
+  call setbufvar(l:buffer, '&swapfile', 0)
+  return l:buffer
 endfunction
 
 function! SearchEnter()
@@ -132,8 +197,12 @@ function! ExecuteSearch()
     execute (s:search_header_lines + 1) . ',$delete _'
   endif
   " A new search must not leave an unrelated preview visible.
-  if bufexists('search-preview')
-    execute 'bwipeout! ' . bufnr('search-preview')
+  let l:preview = bufwinid(s:search_panel.preview)
+  if l:preview != -1
+    call win_execute(l:preview, 'call ' . expand('<SID>') . 'ResetSearchPreview()')
+  elseif bufexists(s:search_panel.preview)
+    execute 'bwipeout! ' . s:search_panel.preview
+    let s:search_panel.preview = -1
   endif
 
   let l:stderr = tempname()
@@ -262,28 +331,62 @@ function! PreviewSearchResult()
     return
   endif
 
-  let l:search_winid = win_getid()
   let l:positions = get(b:search_match_positions, l:location[0], [])
-  let l:preview_bufnr = bufnr('search-preview')
-  let l:preview_winid = l:preview_bufnr == -1 ? -1 : bufwinid(l:preview_bufnr)
+  let l:preview_winid = s:SearchPreviewWindow()
+  if l:preview_winid != -1
+    call win_execute(l:preview_winid, 'call ShowSearchPreview(l:location[0], l:location[1])'
+          \ . ' | call ' . expand('<SID>') . 'HighlightSearchPreview(l:positions)')
+  endif
+endfunction
+
+function! s:SearchPreviewWindow() abort
+  let l:preview = bufwinid(s:search_panel.preview)
+  if l:preview != -1
+    return l:preview
+  endif
+  let l:search_winid = win_getid()
+  let l:width = max([1, winwidth(0) / 2])
   try
-    if l:preview_winid == -1
+    try
+      execute 'rightbelow vertical ' . l:width . 'split'
+    catch /^Vim\%((\a\+)\)\=:E36:/
       belowright split
-      if l:preview_bufnr == -1
-        enew
-        file search-preview
-        setlocal buftype=nofile bufhidden=hide noswapfile nobuflisted
-      else
-        execute 'buffer ' . l:preview_bufnr
-      endif
+    endtry
+    if bufexists(s:search_panel.preview)
+      execute 'keepalt buffer ' . s:search_panel.preview
+      call s:StyleSearchPreview()
     else
-      call win_gotoid(l:preview_winid)
+      execute 'keepalt buffer ' . s:NewSearchScratch()
+      call s:ResetSearchPreview()
     endif
-    call ShowSearchPreview(l:location[0], l:location[1])
-    call s:HighlightSearchPreview(l:positions)
+    return win_getid()
+  catch /^Vim\%((\a\+)\)\=:E36:/
+    return -1
   finally
     call win_gotoid(l:search_winid)
   endtry
+endfunction
+
+function! s:StyleSearchPreview() abort
+  setlocal winfixheight number norelativenumber cursorline signcolumn=no foldcolumn=0
+endfunction
+
+function! s:ResetSearchPreview() abort
+  " Keep the preview window in the panel. A fresh scratch buffer resets syntax.
+  if exists('b:search_preview_file')
+    let l:old_bufnr = bufnr('%')
+    call s:ClearSearchPreviewHighlights(l:old_bufnr)
+    execute 'keepalt buffer ' . s:NewSearchScratch()
+    execute 'bwipeout! ' . l:old_bufnr
+  endif
+  let s:search_panel.preview = bufnr('%')
+  let b:vim_config_search_preview = 1
+  silent! keepalt file [Search\ preview]
+  call s:StyleSearchPreview()
+  setlocal modifiable noreadonly
+  call setline(1, 'Select a result to preview it')
+  setlocal nomodified nomodifiable readonly
+  nnoremap <silent> <buffer> q <Cmd>call CloseSearchBuffers()<CR>
 endfunction
 
 function! s:ClearSearchPreviewHighlights(buffer)
@@ -326,11 +429,7 @@ function! ShowSearchPreview(file_path, line_number)
   " inside an autocommand. A fresh scratch buffer resets that state and any
   " language-specific buffer settings when moving to a different file.
   if exists('b:search_preview_file')
-    let l:old_bufnr = bufnr('%')
-    noautocmd enew
-    execute 'bwipeout! ' . l:old_bufnr
-    file search-preview
-    setlocal buftype=nofile bufhidden=hide noswapfile nobuflisted
+    call s:ResetSearchPreview()
   endif
 
   try
@@ -343,6 +442,7 @@ function! ShowSearchPreview(file_path, line_number)
   silent! %delete _
   call setline(1, empty(l:lines) ? [''] : l:lines)
   let b:search_preview_file = a:file_path
+  execute 'silent! keepalt file ' . fnameescape('[Preview] ' . strtrans(fnamemodify(a:file_path, ':t')))
 
   " Detect from the source filename and contents. Do not clear 'filetype'
   " first: even assigning an empty value marks detection as already done.
