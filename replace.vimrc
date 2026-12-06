@@ -74,8 +74,10 @@ function! s:OpenReplace() abort
     autocmd BufWipeout <buffer> call <SID>ClearReplaceHighlights(getbufvar(str2nr(expand('<abuf>')), 'vim_config_replace', {}))
   augroup END
   call s:ReplaceAction('refresh')
-  call cursor(1, 1)
-  startinsert!
+  call cursor(1, strlen(s:find_label) + 1)
+  if empty(l:find)
+    startinsert!
+  endif
 endfunction
 
 function! s:CloseReplace() abort

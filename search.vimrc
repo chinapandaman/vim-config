@@ -64,7 +64,7 @@ function! SearchBuffer()
   call cursor(1, strlen(s:search_field_labels[1]) + 1)
 
   nnoremap <silent> <buffer> <CR> :call SearchEnter()<CR>
-  inoremap <silent> <buffer> <CR> <Esc>:call ExecuteSearch()<CR>
+  inoremap <silent> <buffer> <CR> <Esc><Cmd>call <SID>SubmitSearch()<CR>
   nnoremap <silent> <buffer> <Tab> <Cmd>call <SID>NextSearchField()<CR>
   inoremap <silent> <buffer> <Tab> <Cmd>call <SID>NextSearchField()<CR>
   nnoremap <silent> <buffer> <Leader>u <Cmd>call <SID>ClearSearchField()<CR>
@@ -124,7 +124,15 @@ function! SearchEnter()
   if line('.') == 2 || line('.') == 3
     call ToggleSearchOption(line('.'))
   else
-    call ExecuteSearch()
+    call s:SubmitSearch()
+  endif
+endfunction
+
+function! s:SubmitSearch() abort
+  let l:had_results = !empty(b:search_locations)
+  call ExecuteSearch()
+  if !l:had_results && !empty(b:search_locations)
+    call cursor(s:search_header_lines + 1, 1)
   endif
 endfunction
 
