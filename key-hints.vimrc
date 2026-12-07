@@ -13,14 +13,14 @@ let s:file_context = [
       \ [':MarkdownPreview', 'Preview Markdown in the browser', '', {-> &filetype ==# 'markdown' && s:NamedFile() && exists(':MarkdownPreview') == 2}],
       \ ['za', 'Toggle the YAML fold under the cursor', 'Fold', {-> &filetype ==# 'yaml' && foldlevel('.') > 0}],
       \ ['gx', 'Open the link under the cursor', 'Open link', {-> s:CursorOnLink()}],
+      \ ['<Leader>o', 'Open the symbol outline', 'Outline', {-> exists(':CocOutline') == 2 && s:CocProvider('documentSymbol')}],
+      \ ['gd', 'Go to definition', 'Definition', {-> s:CocProvider('definition')}],
+      \ ['gr', 'Go to references', 'Refs', {-> s:CocProvider('reference')}],
+      \ ['<Leader>rn', 'Rename symbol', 'Rename', {-> &modifiable && s:CocProvider('rename')}],
+      \ ['<Leader>gf', 'Open this file on GitHub', 'GitHub', {-> s:GithubHint()}],
       \ ['<Leader>ra', 'Find and replace in the current buffer', 'Find & replace', {-> &modifiable && exists(':FindReplace') == 2}],
       \ ]
 let s:file = [
-      \ ['<Leader>o', 'Open the symbol outline', v:null, {-> exists(':CocOutline') == 2 && s:CocProvider('documentSymbol')}],
-      \ ['gd', 'Go to definition', v:null, {-> s:CocProvider('definition')}],
-      \ ['gr', 'Go to references', v:null, {-> s:CocProvider('reference')}],
-      \ ['<Leader>rn', 'Rename symbol', v:null, {-> &modifiable && s:CocProvider('rename')}],
-      \ ['<Leader>gf', 'Open this file on GitHub', v:null, {-> s:GithubFile()}],
       \ ['<Leader>s', 'Split this file to the right', 'Split', {-> s:NamedFile()}],
       \ ['<Leader>q', 'Close the current buffer', 'Close', {-> &buflisted && exists(':Bdelete') == 2}],
       \ ['<Leader>p', 'Copy the relative file path', 'Copy path', {-> s:NamedFile() && has('clipboard')}],
@@ -58,6 +58,9 @@ let s:tree = [
       \ ['-', 'Narrow NERDTree', 'Narrow', {-> winwidth(0) < &columns}],
       \ ]
 
+let s:hint_context_changed = 0
+let s:github_hint_generation = 0
+
 function! s:NamedFile() abort
   return &buftype ==# '' && !empty(bufname('%'))
 endfunction
@@ -73,9 +76,43 @@ function! s:CursorOnLink() abort
   endtry
 endfunction
 
+function! s:CocHintsReady() abort
+  return &buftype ==# '' && exists('*CocActionAsync') && get(g:, 'coc_service_initialized', 0)
+        \ && get(g:, 'coc_enabled', 1) && get(b:, 'coc_enabled', 1)
+endfunction
+
 function! s:CocProvider(feature) abort
-  return exists('*CocHasProvider') && get(g:, 'coc_service_initialized', 0)
-        \ && CocHasProvider(a:feature)
+  let l:cache = get(b:, 'vim_config_coc_hints', {})
+  return s:CocHintsReady() && get(l:cache, 'filetype', v:null) is# &filetype
+        \ && get(l:cache.providers, a:feature, 0)
+endfunction
+
+function! s:ReceiveCocHint(buffer, cache, feature, error, ...) abort
+  if !empty(a:error) || !bufloaded(a:buffer)
+        \ || getbufvar(a:buffer, 'vim_config_coc_hints', {}) isnot a:cache
+    return
+  endif
+  let l:available = !empty(get(a:, 1, 0))
+  if l:available != get(a:cache.providers, a:feature, 0)
+    let a:cache.providers[a:feature] = l:available
+    if a:buffer == bufnr('%')
+      let s:hint_context_changed = 1
+    endif
+  endif
+endfunction
+
+function! s:RequestCocHints() abort
+  if !s:CocHintsReady()
+    return
+  endif
+  if get(get(b:, 'vim_config_coc_hints', {}), 'filetype', v:null) isnot# &filetype
+    let b:vim_config_coc_hints = {'filetype': &filetype, 'providers': {}}
+  endif
+  let l:buffer = bufnr('%')
+  for l:feature in ['documentSymbol', 'definition', 'reference', 'rename']
+    call CocActionAsync('hasProvider', l:feature, l:buffer,
+          \ function('s:ReceiveCocHint', [l:buffer, b:vim_config_coc_hints, l:feature]))
+  endfor
 endfunction
 
 function! s:GithubFile() abort
@@ -90,8 +127,21 @@ function! s:GithubFile() abort
   if FugitiveConfigGet('remote.origin.url', l:dir) !~? '^\%(https\?://github\.com/\|git@github\.com:\)'
     return 0
   endif
-  call system('git --literal-pathspecs ls-files --error-unmatch -- ' . shellescape(expand('%:p')) . ' 2>/dev/null')
-  return v:shell_error == 0
+  let l:result = FugitiveExecute(['--literal-pathspecs', 'ls-files', '--error-unmatch', '--', expand('%:p')], l:dir)
+  return l:result.exit_status == 0
+endfunction
+
+function! s:GithubHint() abort
+  let l:context = [expand('%:p'), getcwd(), s:github_hint_generation]
+  if get(get(w:, 'vim_config_github_hint', {}), 'context', []) !=# l:context
+    let w:vim_config_github_hint = {'context': l:context, 'available': s:GithubFile()}
+  endif
+  return w:vim_config_github_hint.available
+endfunction
+
+function! s:InvalidateGithubHint() abort
+  let s:github_hint_generation += 1
+  let s:hint_context_changed = 1
 endfunction
 
 function! s:DisplayKey(key) abort
@@ -182,8 +232,9 @@ function! s:RecoverFooterAfterCallback() abort
     return
   endif
   " The footer's first key is in column two. Only recover on a blank row.
-  if empty(trim(screenstring(&lines, 2))) && empty(s:FooterRowText())
-    call s:RefreshFooter(1)
+  let l:repaint = empty(trim(screenstring(&lines, 2))) && empty(s:FooterRowText())
+  if s:hint_context_changed || l:repaint
+    call s:RefreshFooter(l:repaint)
     if get(popup_getpos(g:vim_config_key_hints_footer), 'visible', 0)
       redraw
     endif
@@ -191,6 +242,7 @@ function! s:RecoverFooterAfterCallback() abort
 endfunction
 
 function! s:RefreshFooter(...) abort
+  let s:hint_context_changed = 0
   if !get(g:, 'vim_config_key_hints_statusline', 1)
     call s:HideFooter()
     if get(t:, 'vim_config_key_hints_raised_cmdheight', 0)
@@ -282,6 +334,7 @@ function! s:PopupKeys(winid, key) abort
 endfunction
 
 function! s:Show(mode) abort
+  unlet! w:vim_config_github_hint
   let l:rows = s:Hints(a:mode, 0)
   if empty(l:rows)
     echo 'No key hints for this context'
@@ -319,6 +372,10 @@ endfunction
 
 augroup VimConfigKeyHints
   autocmd!
+  autocmd BufEnter,FileType,CursorHold * call <SID>RequestCocHints()
+  autocmd User CocNvimInit,CocStatusChange call <SID>RequestCocHints()
+  autocmd FocusGained,ShellCmdPost * call <SID>InvalidateGithubHint()
+  autocmd User FugitiveChanged call <SID>InvalidateGithubHint()
   if exists('*popup_create') && exists('##SafeState')
     autocmd SafeState,VimResized * call <SID>RefreshFooter()
     if exists('##SafeStateAgain') && exists('*screenstring')
@@ -340,3 +397,4 @@ endif
 command! KeyHints call <SID>Show('n')
 nnoremap <silent> <Leader>? <Cmd>call <SID>Show('n')<CR>
 xnoremap <silent> <Leader>? <Cmd>call <SID>Show('x')<CR>
+call s:RequestCocHints()
