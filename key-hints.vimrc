@@ -10,6 +10,7 @@ let s:common = [
       \ [':noh', 'Clear search highlighting', 'Clear search', {-> v:hlsearch && !empty(@/)}],
       \ ]
 let s:file_context = [
+      \ ['z=', 'Show spelling suggestions for the word under the cursor', 'Fix spelling', {-> &filetype ==# 'markdown' && &l:spell && s:CursorOnMisspelling()}],
       \ [':MarkdownPreview', 'Preview Markdown in the browser', '', {-> &filetype ==# 'markdown' && s:NamedFile() && exists(':MarkdownPreview') == 2}],
       \ ['za', 'Toggle the YAML fold under the cursor', 'Fold', {-> &filetype ==# 'yaml' && foldlevel('.') > 0}],
       \ ['gx', 'Open the link under the cursor', 'Open link', {-> s:CursorOnLink()}],
@@ -68,6 +69,20 @@ let s:footer_statuslines = {}
 
 function! s:NamedFile() abort
   return &buftype ==# '' && !empty(bufname('%'))
+endfunction
+
+function! s:CursorOnMisspelling() abort
+  let l:position = getcurpos()
+  try
+    " spellbadword() moves to the start of the mistake, which may be ahead of the cursor.
+    let l:word = spellbadword()[0]
+    let l:start = col('.')
+    return l:start <= l:position[2] && l:position[2] < l:start + strlen(l:word)
+  catch /^Vim\%((\a\+)\)\=:E756:/
+    return 0
+  finally
+    call setpos('.', l:position)
+  endtry
 endfunction
 
 function! s:CursorOnLink() abort
@@ -186,7 +201,7 @@ function! s:Hints(mode, compact) abort
     if a:compact && l:short is v:null
       continue
     endif
-    if l:key[0] !=# ':' && index(['za', 'zz'], l:key) < 0 && empty(maparg(l:key, a:mode))
+    if l:key[0] !=# ':' && index(['z=', 'za', 'zz'], l:key) < 0 && empty(maparg(l:key, a:mode))
       continue
     endif
     if l:Available()
@@ -219,6 +234,12 @@ function! s:HideFooter() abort
     call popup_hide(g:vim_config_key_hints_footer)
     redraw
   endif
+endfunction
+
+function! s:SuggestSpelling(count) abort
+  " Keep the command area clear for Vim's suggestion list.
+  call s:HideFooter()
+  call feedkeys((a:count ? a:count : '') . 'z=', 'in')
 endfunction
 
 function! s:RecordInheritedCommandHeight() abort
@@ -530,4 +551,7 @@ endif
 command! KeyHints call <SID>Show('n')
 nnoremap <silent> <Leader>? <Cmd>call <SID>Show('n')<CR>
 xnoremap <silent> <Leader>? <Cmd>call <SID>Show('x')<CR>
+if exists('*popup_create') && exists('##SafeState') && empty(maparg('z=', 'n'))
+  nnoremap z= <Cmd>call <SID>SuggestSpelling(v:count)<CR>
+endif
 call s:RequestCocHints()
