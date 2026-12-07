@@ -18,7 +18,7 @@ let s:file_context = [
       \ ['gd', 'Go to definition', 'Definition', {-> s:CocProvider('definition')}],
       \ ['gr', 'Go to references', 'Refs', {-> s:CocProvider('reference')}],
       \ ['<Leader>rn', 'Rename symbol', 'Rename', {-> &modifiable && s:CocProvider('rename')}],
-      \ ['<Leader>gf', 'Open this file on GitHub', 'GitHub', {-> s:GithubHint()}],
+      \ ['<Leader>gf', 'Open this line on GitHub', 'GitHub', {-> s:GithubHint()}],
       \ ['<Leader>ra', 'Find and replace in the current buffer', 'Find & replace', {-> &modifiable && exists(':FindReplace') == 2}],
       \ ]
 let s:file = [
@@ -30,6 +30,7 @@ let s:file = [
 let s:visual = [
       \ ['<Leader>cp', 'Copy the selection to the clipboard', 'Copy', {-> has('clipboard')}],
       \ ['//', 'Search for the selected text', 'Search selection', {-> 1}],
+      \ ['<Leader>gf', 'Open the selected lines on GitHub', 'GitHub', {-> s:GithubHint()}],
       \ ]
 let s:search = [
       \ ['<Tab>', 'Switch between Search, Include, and Exclude', v:null, {-> 1}],
@@ -140,12 +141,14 @@ function! s:GithubFile() abort
   if !s:NamedFile() || !executable('git') || !exists('*FugitiveGitDir')
     return 0
   endif
-  " The binding uses the origin and branch of Vim's working directory.
   let l:dir = FugitiveGitDir()
-  if empty(l:dir) || l:dir !=# FugitiveExtractGitDir(getcwd()) || empty(FugitiveHead(0, l:dir))
+  if empty(l:dir)
     return 0
   endif
   if FugitiveConfigGet('remote.origin.url', l:dir) !~? '^\%(https\?://github\.com/\|git@github\.com:\)'
+    return 0
+  endif
+  if FugitiveExecute(['rev-parse', '--verify', 'HEAD'], l:dir).exit_status != 0
     return 0
   endif
   let l:result = FugitiveExecute(['--literal-pathspecs', 'ls-files', '--error-unmatch', '--', expand('%:p')], l:dir)
@@ -153,7 +156,7 @@ function! s:GithubFile() abort
 endfunction
 
 function! s:GithubHint() abort
-  let l:context = [expand('%:p'), getcwd(), s:github_hint_generation]
+  let l:context = [expand('%:p'), s:github_hint_generation]
   if get(get(w:, 'vim_config_github_hint', {}), 'context', []) !=# l:context
     let w:vim_config_github_hint = {'context': l:context, 'available': s:GithubFile()}
   endif

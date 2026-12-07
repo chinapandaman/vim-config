@@ -95,25 +95,35 @@ function! DiffYankAndClipboard()
     wincmd h
 endfunction
 
-function! OpenGithubFile()
-  let l:remote_url = system('git config --get remote.origin.url')
-  let l:remote_url = substitute(l:remote_url, '\n', '', 'g')
-
-  " Convert SSH GitHub URLs to HTTPS format
-  if l:remote_url =~? '^git@github.com:'
-    let l:remote_url = substitute(l:remote_url, '^git@github.com:', 'https://github.com/', '')
+function! OpenGithubFile() range
+  if &buftype !=# '' || empty(bufname('%'))
+    echo 'No file in the current buffer'
+    return
   endif
-  let l:remote_url = substitute(l:remote_url, '.git$', '', '')
 
-  " Get the current Git branch
-  let l:branch = system('git rev-parse --abbrev-ref HEAD')
-  let l:branch = substitute(l:branch, '\n', '', 'g')
+  let l:git = 'git -C ' . shellescape(expand('%:p:h'))
+  let l:revision = systemlist(l:git . ' rev-parse --show-prefix --verify HEAD')
+  if v:shell_error || len(l:revision) != 2
+    echo 'Could not resolve a Git commit for this file'
+    return
+  endif
+  let [l:prefix, l:commit] = l:revision
 
-  " Get the relative file path in the repository
-  let l:file = expand('%')
+  let l:remote_url = trim(system(l:git . ' config --get remote.origin.url'))
+  if v:shell_error || empty(l:remote_url)
+    echo 'Could not find an origin remote for this file'
+    return
+  endif
+  let l:remote_url = substitute(l:remote_url, '\c^git@github\.com:', 'https://github.com/', '')
+  let l:remote_url = substitute(l:remote_url, '\.git$', '', '')
 
-  " Construct the GitHub URL for the current file
-  let l:url = l:remote_url . '/blob/' . l:branch . '/' . l:file
+  let l:file = l:prefix . expand('%:t')
+  let l:file = substitute(l:file, '[ %#?]', '\=printf("%%%02X", char2nr(submatch(0)))', 'g')
+  let l:anchor = '#L' . a:firstline
+  if a:lastline > a:firstline
+    let l:anchor .= '-L' . a:lastline
+  endif
+  let l:url = l:remote_url . '/blob/' . l:commit . '/' . l:file . l:anchor
 
   " Open the URL in the default web browser
   if has('mac')
@@ -132,5 +142,6 @@ vnoremap <Leader>cp "+y
 nnoremap <Leader>p :let @+=expand('%:.')<CR>
 vnoremap // y/\V<C-R>=escape(@",'/\')<CR><CR>
 nnoremap <Leader>d :call DiffYankAndClipboard()<CR>
-nnoremap <Leader>gf :call OpenGithubFile()<CR>
+nnoremap <Leader>gf <Cmd>call OpenGithubFile()<CR>
+xnoremap <Leader>gf :call OpenGithubFile()<CR>
 
