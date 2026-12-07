@@ -60,6 +60,11 @@ let s:tree = [
 
 let s:hint_context_changed = 0
 let s:github_hint_generation = 0
+let s:statusline_padding = '%#Pmenu# %@%*'
+let s:statusline_expr_prefix = '%!' . string(s:statusline_padding) . ' . ('
+let s:inherited_statusline = '%!' . expand('<SID>') . 'KeyHintsInheritedStatusline()'
+let s:statusline_expr_offset = strlen(s:statusline_expr_prefix)
+let s:footer_statuslines = {}
 
 function! s:NamedFile() abort
   return &buftype ==# '' && !empty(bufname('%'))
@@ -223,17 +228,126 @@ function! s:RecordInheritedCommandHeight() abort
   endif
 endfunction
 
-function! s:FooterRowText() abort
-  return trim(join(map(range(1, &columns), 'screenstring(&lines, v:val)'), ''))
+function! s:RestoreCommandHeight() abort
+  if get(t:, 'vim_config_key_hints_raised_cmdheight', 0)
+    if &cmdheight == 2
+      setlocal cmdheight=1
+    endif
+    unlet t:vim_config_key_hints_raised_cmdheight
+  endif
+endfunction
+
+function! s:KeyHintsInheritedStatusline() abort
+  let l:format = &g:statusline
+  if l:format =~# '^%!'
+    let l:format = eval(strpart(l:format, 2))
+  elseif empty(l:format)
+    let l:format = '%<%f %h%m%r' . (&ruler ? '%=%l,%c %P' : '')
+  endif
+  return s:statusline_padding . l:format
+endfunction
+
+function! s:ReserveFooterRow(enable) abort
+  if !exists('+statuslineopt')
+    return 0
+  endif
+  let l:bottom = &lines - &cmdheight
+  let l:can_reserve = a:enable
+  let l:windows = []
+  for l:window in getwininfo()
+    if l:window.tabnr != tabpagenr()
+      continue
+    endif
+    let l:id = l:window.winid
+    let l:format = getwinvar(l:id, '&l:statusline')
+    let l:base = l:format
+    if stridx(l:format, s:statusline_expr_prefix) == 0
+      let l:base = '%!' . strpart(l:format, s:statusline_expr_offset, strlen(l:format) - s:statusline_expr_offset - 1)
+    elseif stridx(l:format, s:statusline_padding) == 0
+      let l:base = strpart(l:format, strlen(s:statusline_padding))
+    elseif l:format =~# '^%!<SNR>\d\+_KeyHintsInheritedStatusline()$'
+      let l:base = ''
+    endif
+
+    let l:at_bottom = l:window.status_height > 0
+          \ && l:window.winrow + l:window.winbar + l:window.height + l:window.status_height - 1 == l:bottom
+    if l:at_bottom
+      let l:options = getwinvar(l:id, '&l:statuslineopt')
+      let l:options = empty(l:options) ? &g:statuslineopt : l:options
+      " Keep custom local expressions in their original option and sandbox.
+      let l:custom_expression = l:base =~# '^%!\|[\[{]' && l:base !~# '^%!airline#statusline(\d\+)$'
+      if (l:format ==# l:base && l:window.status_height > 1)
+            \ || (!empty(l:options) && l:options !~# '\%(^\|,\)maxheight:2\%($\|,\)')
+            \ || l:custom_expression
+        let l:can_reserve = 0
+      endif
+    endif
+    call add(l:windows, [l:id, l:format, l:base, l:at_bottom])
+  endfor
+
+  let l:bottom_windows = {}
+  let l:changed = 0
+  for [l:id, l:format, l:base, l:at_bottom] in l:windows
+    let l:target = l:base
+    if l:can_reserve && l:at_bottom
+      if empty(&g:statuslineopt)
+        setglobal statuslineopt=maxheight:2
+      endif
+      if empty(l:base)
+        let l:target = s:inherited_statusline
+      elseif l:base =~# '^%!'
+        let l:target = s:statusline_expr_prefix . strpart(l:base, 2) . ')'
+      else
+        let l:target = s:statusline_padding . l:base
+      endif
+      let l:bottom_windows[l:id] = l:target
+    endif
+    if l:target !=# l:format
+      call setwinvar(l:id, '&statusline', l:target)
+      let l:changed = 1
+    endif
+  endfor
+  if l:changed
+    redrawstatus
+  endif
+  " Only draw across the screen when every bottom window has room for the bar.
+  let l:reserved = !empty(l:bottom_windows)
+        \ && empty(filter(keys(l:bottom_windows), 'getwininfo(str2nr(v:val))[0].status_height != 2'))
+  let s:footer_statuslines = l:reserved ? l:bottom_windows : {}
+  return l:reserved
+endfunction
+
+function! s:ScreenRowText(row) abort
+  return trim(join(map(range(1, &columns), 'screenstring(a:row, v:val)'), ''))
+endfunction
+
+function! s:FooterMode() abort
+  if !empty(getcmdwintype()) || &buftype ==# 'terminal'
+    return ''
+  endif
+  let l:mode = mode(1)
+  if index(['v', 'V', "\<C-V>"], l:mode) >= 0
+    return 'x'
+  endif
+  return l:mode ==# 'n' ? 'n' : ''
 endfunction
 
 function! s:RecoverFooterAfterCallback() abort
   if g:vim_config_key_hints_footer == 0 || !get(g:, 'vim_config_key_hints_statusline', 1)
+        \ || empty(s:FooterMode()) || !empty(state('msw'))
     return
   endif
-  " The footer's first key is in column two. Only recover on a blank row.
-  let l:repaint = empty(trim(screenstring(&lines, 2))) && empty(s:FooterRowText())
-  if s:hint_context_changed || l:repaint
+  let l:position = popup_getpos(g:vim_config_key_hints_footer)
+  let l:row = get(l:position, 'line', &lines)
+  let l:blank = empty(trim(screenstring(l:row, 2))) && empty(s:ScreenRowText(l:row))
+  let l:visible = get(l:position, 'visible', 0)
+  " The legacy footer shares its row with messages and waits for them to clear.
+  let l:missing = !l:visible && (l:blank || !empty(s:footer_statuslines))
+  let l:repaint = l:visible && l:blank
+  " Airline can rebuild its statuslines while Vim is waiting for input.
+  let l:layout_changed = !empty(filter(copy(s:footer_statuslines),
+        \ 'getwinvar(str2nr(v:key), "&l:statusline") !=# v:val'))
+  if s:hint_context_changed || l:missing || l:repaint || l:layout_changed
     call s:RefreshFooter(l:repaint)
     if get(popup_getpos(g:vim_config_key_hints_footer), 'visible', 0)
       redraw
@@ -243,22 +357,33 @@ endfunction
 
 function! s:RefreshFooter(...) abort
   let s:hint_context_changed = 0
-  if !get(g:, 'vim_config_key_hints_statusline', 1)
+  let l:enabled = get(g:, 'vim_config_key_hints_statusline', 1)
+  let l:reserved = s:ReserveFooterRow(l:enabled)
+  if !l:enabled
     call s:HideFooter()
-    if get(t:, 'vim_config_key_hints_raised_cmdheight', 0)
-      if &cmdheight == 2
-        setlocal cmdheight=1
-      endif
-      unlet t:vim_config_key_hints_raised_cmdheight
+    call s:RestoreCommandHeight()
+    return
+  endif
+  if l:reserved
+    call s:RestoreCommandHeight()
+  endif
+
+  if mode(1) ==# 'c' && getcmdtype() ==# ':'
+    if !empty(state('m'))
+      return
+    endif
+    " Keep the prompt and the statusline used by wildmenu clear.
+    let l:footer = g:vim_config_key_hints_footer
+    let l:position = popup_getpos(l:footer)
+    let l:row = max([1, &lines - &cmdheight - 1])
+    if get(l:position, 'visible', 0) && (l:position.line != l:row || l:position.width != &columns)
+      call popup_move(l:footer, {'line': l:row, 'minwidth': &columns})
+      redraw
     endif
     return
   endif
-
-  let l:mode = mode(1)
-  if index(['v', 'V', "\<C-V>"], l:mode) >= 0
-    let l:mode = 'x'
-  endif
-  if index(['n', 'x'], l:mode) < 0 || !empty(getcmdwintype()) || &buftype ==# 'terminal'
+  let l:mode = s:FooterMode()
+  if empty(l:mode)
     call s:HideFooter()
     return
   endif
@@ -270,8 +395,8 @@ function! s:RefreshFooter(...) abort
     return
   endif
 
-  " Use the bottom command-area row and leave a row for messages above it.
-  if &cmdheight < 2
+  " Older Vim builds use the bottom command-area row for hints.
+  if !l:reserved && &cmdheight < 2
     try
       setlocal cmdheight=2
       let t:vim_config_key_hints_raised_cmdheight = 1
@@ -293,14 +418,15 @@ function! s:RefreshFooter(...) abort
 
   let l:footer = g:vim_config_key_hints_footer
   let l:position = popup_getpos(l:footer)
-  if !empty(l:position) && !l:position.visible && exists('*screenstring')
+  if !l:reserved && !empty(l:position) && !l:position.visible && exists('*screenstring')
     " Leave multiline command output visible until Vim clears the last row.
-    let l:bottom = s:FooterRowText()
+    let l:bottom = s:ScreenRowText(&lines)
     if !empty(l:bottom) && l:bottom !=# trim(get(getbufline(winbufnr(l:footer), 1), 0, ''))
       return
     endif
   endif
-  let l:geometry = {'line': &lines, 'minwidth': &columns}
+  let l:row = l:reserved ? &lines - &cmdheight - 1 : &lines
+  let l:geometry = {'line': l:row, 'minwidth': &columns}
   if empty(l:position)
     let g:vim_config_key_hints_footer = popup_create([{'text': l:text, 'props': l:props}], extend(l:geometry, {
           \ 'col': 1, 'fixed': 1, 'wrap': 0, 'maxheight': 1,
@@ -311,7 +437,7 @@ function! s:RefreshFooter(...) abort
   if get(a:, 1, 0) || getbufline(winbufnr(l:footer), 1) !=# [l:text]
     call popup_settext(l:footer, [{'text': l:text, 'props': l:props}])
   endif
-  if l:position.line != &lines || l:position.width != &columns
+  if l:position.line != l:row || l:position.width != &columns
     call popup_move(l:footer, l:geometry)
   endif
   if !l:position.visible
@@ -381,12 +507,19 @@ augroup VimConfigKeyHints
     if exists('##SafeStateAgain') && exists('*screenstring')
       autocmd SafeStateAgain * call <SID>RecoverFooterAfterCallback()
     endif
-    autocmd CmdlineEnter * call <SID>HideFooter()
+    autocmd CmdlineEnter * call <SID>RefreshFooter()
+    autocmd CmdlineLeave : call <SID>HideFooter()
     autocmd TabNew * call <SID>RecordInheritedCommandHeight()
   endif
 augroup END
 
 let g:vim_config_key_hints_footer = get(g:, 'vim_config_key_hints_footer', 0)
+if exists('*popup_create') && exists('##SafeState') && exists('*screenstring') && exists('*timer_start')
+  " Some timer callbacks repaint Vim without triggering SafeStateAgain.
+  call timer_stop(get(g:, 'vim_config_key_hints_recovery_timer', -1))
+  let g:vim_config_key_hints_recovery_timer = timer_start(200,
+        \ {timer -> s:RecoverFooterAfterCallback()}, {'repeat': -1})
+endif
 " Drop the old inline hints if this file is re-sourced in a running Vim.
 if exists('*VimConfigKeyHintsAirline') && exists('*airline#remove_statusline_func')
   call airline#remove_statusline_func('VimConfigKeyHintsAirline')
