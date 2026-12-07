@@ -65,6 +65,7 @@ let s:statusline_padding = '%#Pmenu# %@%*'
 let s:statusline_expr_prefix = '%!' . string(s:statusline_padding) . ' . ('
 let s:inherited_statusline = '%!' . expand('<SID>') . 'KeyHintsInheritedStatusline()'
 let s:statusline_expr_offset = strlen(s:statusline_expr_prefix)
+let s:footer_statuslineopt = 'maxheight:2,fixedheight'
 let s:footer_statuslines = {}
 
 function! s:NamedFile() abort
@@ -258,6 +259,25 @@ function! s:RestoreCommandHeight() abort
   endif
 endfunction
 
+function! s:RecordInheritedStatuslineOptions() abort
+  if &l:statuslineopt !=# s:footer_statuslineopt
+    return
+  endif
+  " A split copies local options from its source window.
+  let l:tab = tabpagenr()
+  let l:window = winnr('#')
+  if l:window == 0 && tabpagenr('#') > 0
+    let l:tab = tabpagenr('#')
+    let l:window = tabpagewinnr(l:tab)
+  endif
+  if l:window > 0
+    let l:saved = gettabwinvar(l:tab, l:window, 'vim_config_key_hints_statuslineopts', {})
+    if has_key(l:saved, bufnr('%'))
+      let w:vim_config_key_hints_statuslineopts = {bufnr('%'): l:saved[bufnr('%')]}
+    endif
+  endif
+endfunction
+
 function! s:KeyHintsInheritedStatusline() abort
   let l:format = &g:statusline
   if l:format =~# '^%!'
@@ -281,6 +301,18 @@ function! s:ReserveFooterRow(enable) abort
     endif
     let l:id = l:window.winid
     let l:format = getwinvar(l:id, '&l:statusline')
+    let l:local_options = getwinvar(l:id, '&l:statuslineopt')
+    " Vim remembers window-local options for each buffer displayed there.
+    let l:buffer = l:window.bufnr
+    let l:saved = getwinvar(l:id, 'vim_config_key_hints_statuslineopts', {})
+    let l:original_options = v:null
+    if l:local_options ==# s:footer_statuslineopt
+      " A window can also pick up the buffer's cached options from another window.
+      let l:original_options = get(l:saved, l:buffer,
+            \ getbufvar(l:buffer, 'vim_config_key_hints_statuslineopt', v:null))
+    elseif has_key(l:saved, l:buffer)
+      call remove(l:saved, l:buffer)
+    endif
     let l:base = l:format
     if stridx(l:format, s:statusline_expr_prefix) == 0
       let l:base = '%!' . strpart(l:format, s:statusline_expr_offset, strlen(l:format) - s:statusline_expr_offset - 1)
@@ -293,26 +325,33 @@ function! s:ReserveFooterRow(enable) abort
     let l:at_bottom = l:window.status_height > 0
           \ && l:window.winrow + l:window.winbar + l:window.height + l:window.status_height - 1 == l:bottom
     if l:at_bottom
-      let l:options = getwinvar(l:id, '&l:statuslineopt')
+      let l:options = l:original_options is v:null ? l:local_options : l:original_options
       let l:options = empty(l:options) ? &g:statuslineopt : l:options
       " Keep custom local expressions in their original option and sandbox.
       let l:custom_expression = l:base =~# '^%!\|[\[{]' && l:base !~# '^%!airline#statusline(\d\+)$'
-      if (l:format ==# l:base && l:window.status_height > 1)
+      if (l:original_options is v:null && l:format ==# l:base && l:window.status_height > 1)
             \ || (!empty(l:options) && l:options !~# '\%(^\|,\)maxheight:2\%($\|,\)')
             \ || l:custom_expression
         let l:can_reserve = 0
       endif
     endif
-    call add(l:windows, [l:id, l:format, l:base, l:at_bottom])
+    call add(l:windows, [l:id, l:buffer, l:format, l:base, l:at_bottom, l:local_options, l:original_options, l:saved])
   endfor
 
   let l:bottom_windows = {}
   let l:changed = 0
-  for [l:id, l:format, l:base, l:at_bottom] in l:windows
+  for [l:id, l:buffer, l:format, l:base, l:at_bottom, l:local_options, l:original_options, l:saved] in l:windows
     let l:target = l:base
     if l:can_reserve && l:at_bottom
-      if empty(&g:statuslineopt)
-        setglobal statuslineopt=maxheight:2
+      if l:local_options !=# s:footer_statuslineopt
+        " Keep the reserved row when Airline rebuilds its statusline during window changes.
+        let l:original_options = l:local_options
+        call setbufvar(l:buffer, 'vim_config_key_hints_statuslineopt', l:original_options)
+        call setwinvar(l:id, '&statuslineopt', s:footer_statuslineopt)
+      endif
+      if l:original_options isnot v:null && !has_key(l:saved, l:buffer)
+        let l:saved[l:buffer] = l:original_options
+        call setwinvar(l:id, 'vim_config_key_hints_statuslineopts', l:saved)
       endif
       if empty(l:base)
         let l:target = s:inherited_statusline
@@ -322,6 +361,8 @@ function! s:ReserveFooterRow(enable) abort
         let l:target = s:statusline_padding . l:base
       endif
       let l:bottom_windows[l:id] = l:target
+    elseif l:original_options isnot v:null
+      call setwinvar(l:id, '&statuslineopt', l:original_options)
     endif
     if l:target !=# l:format
       call setwinvar(l:id, '&statusline', l:target)
@@ -378,6 +419,11 @@ endfunction
 
 function! s:RefreshFooter(...) abort
   let s:hint_context_changed = 0
+  if &buftype ==# 'terminal' || !empty(getcmdwintype())
+    " Keep the editor layout stable while a terminal picker is open.
+    call s:HideFooter()
+    return
+  endif
   let l:enabled = get(g:, 'vim_config_key_hints_statusline', 1)
   let l:reserved = s:ReserveFooterRow(l:enabled)
   if !l:enabled
@@ -531,6 +577,9 @@ augroup VimConfigKeyHints
     autocmd CmdlineEnter * call <SID>RefreshFooter()
     autocmd CmdlineLeave : call <SID>HideFooter()
     autocmd TabNew * call <SID>RecordInheritedCommandHeight()
+    if exists('+statuslineopt')
+      autocmd WinNew * call <SID>RecordInheritedStatuslineOptions()
+    endif
   endif
 augroup END
 
