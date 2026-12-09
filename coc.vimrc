@@ -1,5 +1,8 @@
-" coc
-"
+" Install bracket and quote pairing when Coc starts.
+if index(get(g:, 'coc_global_extensions', []), 'coc-pairs') < 0
+    let g:coc_global_extensions = get(g:, 'coc_global_extensions', []) + ['coc-pairs']
+endif
+
 " May need for Vim (not Neovim) since coc.nvim calculates byte offset by count
 " utf-8 byte sequence
 set encoding=utf-8
@@ -19,6 +22,9 @@ inoremap <silent><expr> <TAB>
     \ CheckBackspace() ? "\<Tab>" :
     \ coc#refresh()
 inoremap <expr><S-TAB> coc#pum#visible() ? coc#pum#prev(1) : "\<C-h>"
+
+" Indent when pressing Enter between paired brackets.
+inoremap <silent> <CR> <C-g>u<CR><C-r>=coc#on_enter()<CR>
 
 function! CheckBackspace() abort
     let col = col('.') - 1

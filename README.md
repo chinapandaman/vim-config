@@ -4,32 +4,14 @@ IDE like vim config inspired by SpaceVim.
 
 Press `\?` (`<Leader>?`) in Normal or Visual mode to see the shortcuts available in the current buffer.
 
-# External Dependencies
+## Setup
 
-* General
-    * [The Silver Searcher](https://formulae.brew.sh/formula/the_silver_searcher)
-    * [ripgrep](https://github.com/BurntSushi/ripgrep#installation)
-    * [bat](https://formulae.brew.sh/formula/bat)
-    * Node.js >= 14.14
-    * [coc-highlight](https://github.com/neoclide/coc-highlight)
-    * [Powerline fonts](https://github.com/powerline/fonts)
-    * [vim-gtk](https://stackoverflow.com/questions/11489428/how-can-i-make-vim-paste-from-and-copy-to-the-systems-clipboard)
-    * [opencode](https://formulae.brew.sh/formula/opencode)
-    * [GitHub CLI](https://formulae.brew.sh/formula/gh)
-    * [lazygit](https://formulae.brew.sh/formula/lazygit)
-    * [git-delta](https://dandavison.github.io/delta/get-started.html)
-    * [zellij](https://formulae.brew.sh/formula/zellij)
+Start with a read-only check of the required tools, installed Vim config, plugins, Coc extensions, and optional tools. The check returns a nonzero status when required items need attention. [Status script](status.sh)
 
-* Python
-    * [coc-pyright](https://github.com/fannheyward/coc-pyright)
-    * [pyright](https://github.com/microsoft/pyright)
-    * [PuDB](https://pypi.org/project/pudb/)
+```sh
+sh status.sh
+```
 
-* Go
-    * [coc-go](https://github.com/josa42/coc-go)
+Once the requirements are available, run `sh setup.sh`. It installs missing plugins, writes the Vim and Coc config files, and removes retired plugins from `~/.vim/plugged`. Open Vim once so Coc can install `coc-pairs`, then rerun `sh status.sh`. [Setup script](setup.sh)
 
-* TypeScript
-    * [coc-tsserver](https://github.com/neoclide/coc-tsserver)
-
-* YAML
-    * [coc-yaml](https://github.com/neoclide/coc-yaml)
+The check uses this repo’s standard installation paths. For LazyGit, the included example config uses `delta` for diffs. [Example config](lazygit-config.yml)

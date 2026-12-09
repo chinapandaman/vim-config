@@ -45,7 +45,6 @@ function! SearchBuffer()
   silent! keepalt file [Advanced\ search]
   setlocal winfixheight nonumber norelativenumber signcolumn=no foldcolumn=0 nowrap
   setlocal cursorline nospell noautoindent nosmartindent nocindent
-  let b:autopairs_enabled = 0
   let b:coc_enabled = 0
   let b:auto_save = 0
   let b:search_root = l:root

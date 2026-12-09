@@ -1,5 +1,7 @@
 {
   "suggest.noselect": true,
+  "pairs.disableBuftypes": ["nofile"],
+  "pairs.enableCharacters": ["(", "[", "{", "'", "\"", "`"],
   "pyright.inlayHints.functionReturnTypes": false,
   "pyright.inlayHints.variableTypes": false,
   "pyright.inlayHints.parameterTypes": false,

@@ -1,20 +1,17 @@
 " plugins
 call plug#begin()
     Plug 'dracula/vim'
-    Plug 'jiangmiao/auto-pairs'
     Plug 'vim-airline/vim-airline'
-    Plug 'nathanaelkane/vim-indent-guides'
     Plug 'luochen1990/rainbow'
     Plug 'tpope/vim-fugitive'
     Plug 'junegunn/fzf', { 'do': { -> fzf#install() } }
     Plug 'junegunn/fzf.vim'
     Plug 'tpope/vim-sleuth'
-    Plug 'scrooloose/nerdtree'
+    Plug 'preservim/nerdtree'
     Plug 'moll/vim-bbye'
     Plug 'neoclide/coc.nvim', {'branch': 'release'}
-    Plug 'dense-analysis/ale'
     Plug '907th/vim-auto-save'
     Plug 'pedrohdz/vim-yaml-folds'
-    Plug 'iamcco/markdown-preview.nvim', { 'do': 'cd app && npx --yes yarn install' }
+    Plug 'sammaji/markdown-preview.nvim', { 'do': { -> mkdp#util#install_sync() }, 'for': ['markdown', 'vim-plug'] }
 call plug#end()
 

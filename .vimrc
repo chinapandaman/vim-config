@@ -1,3 +1,5 @@
+scriptencoding utf-8
+
 " general settings and theme related
 syntax on
 set number
@@ -16,13 +18,33 @@ set autoread
 autocmd FocusGained,BufEnter,CursorHold,CursorHoldI * checktime
 
 " indent guides
-let g:indent_guides_enable_on_vim_startup = 1
+function! s:UpdateIndentGuides() abort
+    let &l:list = get(g:, 'vim_config_indent_guides', 1) && empty(&l:buftype) && !&l:diff
+    if &l:list
+        let &l:listchars = 'tab:│ ,leadmultispace:│' . repeat(' ', shiftwidth() - 1)
+    endif
+endfunction
+
+function! s:ToggleIndentGuides() abort
+    let g:vim_config_indent_guides = !get(g:, 'vim_config_indent_guides', 1)
+    let l:update = 'call ' . expand('<SID>') . 'UpdateIndentGuides()'
+    for l:window in getwininfo()
+        call win_execute(l:window.winid, l:update)
+    endfor
+endfunction
+
+augroup VimConfigIndentGuides
+    autocmd!
+    autocmd BufWinEnter,WinEnter * call <SID>UpdateIndentGuides()
+    autocmd OptionSet buftype,diff,shiftwidth,tabstop call <SID>UpdateIndentGuides()
+augroup END
+nnoremap <silent> <Leader>ig <Cmd>call <SID>ToggleIndentGuides()<CR>
 
 " rainbow brackets
 let g:rainbow_active = 1
 
 " fzf related
-nnoremap <S-f> :Ag<CR>
+nnoremap <S-f> :Rg<CR>
 nnoremap <Leader>f :Files<CR>
 let g:fzf_layout = { 'down':  '35%'}
 set timeoutlen=1000 ttimeoutlen=0
@@ -54,13 +76,6 @@ augroup NERDTreeMappings
     autocmd FileType nerdtree nnoremap <buffer> + :vertical resize +5<CR>
     autocmd FileType nerdtree nnoremap <buffer> - :vertical resize -5<CR>
 augroup END
-
-" ale
-let g:ale_linters={
-\   'python': ['pyright'],
-\}
-highlight ALEError cterm=underline
-highlight ALEWarning cterm=underline
 
 function! s:VisualSelectionLines() abort
     let l:register = getreginfo('z')
@@ -165,11 +180,38 @@ function! OpenGithubFile() range
   endif
 endfunction
 
+function! VimConfigFilePath(absolute) abort
+    if &l:filetype ==# 'nerdtree' && exists('g:NERDTreeFileNode')
+        let l:node = g:NERDTreeFileNode.GetSelected()
+        if empty(l:node)
+            return ''
+        endif
+        let l:path = fnamemodify(l:node.path.str(), a:absolute ? ':p' : ':p:.')
+        return empty(l:path) ? '.' : l:path
+    endif
+    if &l:buftype !=# '' || empty(bufname('%'))
+        return ''
+    endif
+    return expand(a:absolute ? '%:p' : '%:.')
+endfunction
+
+function! s:CopyFilePath(absolute) abort
+    if !has('clipboard')
+        echo 'Vim cannot access the system clipboard'
+        return
+    endif
+    let l:path = VimConfigFilePath(a:absolute)
+    if !empty(l:path)
+        let @+ = l:path
+    endif
+endfunction
+
 set foldlevelstart=20
 
 " hotkeys
 vnoremap <Leader>cp "+y
-nnoremap <Leader>p :let @+=expand('%:.')<CR>
+nnoremap <Leader>p <Cmd>call <SID>CopyFilePath(0)<CR>
+nnoremap <Leader>P <Cmd>call <SID>CopyFilePath(1)<CR>
 vnoremap // y/\V<C-R>=escape(@",'/\')<CR><CR>
 xnoremap <Leader>d <Cmd>call <SID>DiffSelectionAndClipboard()<CR>
 nnoremap <Leader>gf <Cmd>call OpenGithubFile()<CR>

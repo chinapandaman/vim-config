@@ -38,7 +38,6 @@ function! s:OpenReplace() abort
   setlocal buftype=nofile bufhidden=wipe nobuflisted noswapfile
   setlocal winfixheight nonumber norelativenumber signcolumn=no foldcolumn=0 nowrap
   setlocal nospell noautoindent nosmartindent nocindent
-  let b:autopairs_enabled = 0
   let b:coc_enabled = 0
   let b:auto_save = 0
   let b:vim_config_replace = {

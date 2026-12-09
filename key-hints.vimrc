@@ -2,7 +2,7 @@ scriptencoding utf-8
 
 " Each row has a key, a description, an optional statusline label, and a check.
 let s:common = [
-      \ ['F', 'Global fuzzy search (use a leading quote for an exact match)', 'Fuzzy search', {-> exists(':Ag') == 2 && executable('ag')}],
+      \ ['F', 'Global fuzzy search (use a leading quote for an exact match)', 'Fuzzy search', {-> exists(':Rg') == 2 && executable('rg')}],
       \ ['<Leader>f', 'Find files', 'Files', {-> exists(':Files') == 2}],
       \ ['<Leader>ag', 'Toggle advanced search, seeded from the clipboard', 'Advanced search', {-> exists('*SearchBuffer')}],
       \ ['<Leader>m', 'Toggle NERDTree', 'Tree', {-> exists(':NERDTreeToggle') == 2}],
@@ -23,8 +23,11 @@ let s:file_context = [
 let s:file = [
       \ ['<Leader>s', 'Split this file to the right', 'Split', {-> s:NamedFile()}],
       \ ['<Leader>q', 'Close the current buffer', 'Close', {-> &buflisted && exists(':Bdelete') == 2}],
-      \ ['<Leader>p', 'Copy the relative file path', 'Copy path', {-> s:NamedFile() && has('clipboard')}],
       \ ['zz', 'Center the view on the current line', 'Center', {-> 1}],
+      \ ]
+let s:path_copy = [
+      \ ['<Leader>p', 'Copy the relative path', 'Copy path', {-> 1}],
+      \ ['<Leader>P', 'Copy the absolute path', 'Copy full path', {-> 1}],
       \ ]
 let s:visual = [
       \ ['<Leader>d', 'Diff the selection against the clipboard', 'Diff', {-> has('clipboard')}],
@@ -75,6 +78,11 @@ let s:footer_statuslines = {}
 
 function! s:NamedFile() abort
   return &buftype ==# '' && !empty(bufname('%'))
+endfunction
+
+function! s:CopyPathHints() abort
+  return has('clipboard') && exists('*VimConfigFilePath') && !empty(VimConfigFilePath(1))
+        \ ? s:path_copy : []
 endfunction
 
 function! s:CursorOnMisspelling() abort
@@ -199,9 +207,9 @@ function! s:Hints(mode, compact) abort
   elseif get(b:, 'vim_config_search_preview', 0)
     let l:items = s:search_preview + s:common
   elseif &filetype ==# 'nerdtree'
-    let l:items = s:tree + s:common
+    let l:items = s:tree + s:CopyPathHints() + s:common
   elseif &buftype ==# ''
-    let l:items = s:file_context + s:common + s:file
+    let l:items = s:file_context + s:common + s:file + s:CopyPathHints()
   else
     let l:items = s:common
   endif
@@ -392,8 +400,12 @@ function! s:ScreenRowText(row) abort
   return trim(join(map(range(1, &columns), 'screenstring(a:row, v:val)'), ''))
 endfunction
 
+function! s:CanShowFooter() abort
+  return &buftype !=# 'terminal' && empty(getcmdwintype()) && bufname('%') !~# '^list:///'
+endfunction
+
 function! s:FooterMode() abort
-  if !empty(getcmdwintype()) || &buftype ==# 'terminal'
+  if !s:CanShowFooter()
     return ''
   endif
   let l:mode = mode(1)
@@ -428,20 +440,21 @@ endfunction
 
 function! s:RefreshFooter(...) abort
   let s:hint_context_changed = 0
-  if &buftype ==# 'terminal' || !empty(getcmdwintype())
-    " Keep the editor layout stable while a terminal picker is open.
+  if !s:CanShowFooter()
+    " Keep the editor layout stable while a picker is open.
     call s:HideFooter()
     return
   endif
   let l:enabled = get(g:, 'vim_config_key_hints_statusline', 1)
   let l:reserved = s:ReserveFooterRow(l:enabled)
-  if !l:enabled
-    call s:HideFooter()
+  let l:multiline_statusline = exists('+statuslineopt')
+  if !l:enabled || l:multiline_statusline
     call s:RestoreCommandHeight()
-    return
   endif
-  if l:reserved
-    call s:RestoreCommandHeight()
+  " If the statusline has no room for hints, keep the command area at its current height.
+  if !l:enabled || (l:multiline_statusline && !l:reserved && &cmdheight < 2)
+    call s:HideFooter()
+    return
   endif
 
   if mode(1) ==# 'c' && getcmdtype() ==# ':'
@@ -579,6 +592,8 @@ augroup VimConfigKeyHints
   autocmd FocusGained,ShellCmdPost * call <SID>InvalidateGithubHint()
   autocmd User FugitiveChanged call <SID>InvalidateGithubHint()
   if exists('*popup_create') && exists('##SafeState')
+    " Coc can start reading picker input before SafeState fires.
+    autocmd BufEnter list:///* call <SID>HideFooter()
     autocmd SafeState,VimResized * call <SID>RefreshFooter()
     if exists('##SafeStateAgain') && exists('*screenstring')
       autocmd SafeStateAgain * call <SID>RecoverFooterAfterCallback()
