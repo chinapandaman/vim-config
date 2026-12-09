@@ -7,10 +7,14 @@ print_vimrc() {
     cat plugins.vimrc .vimrc search.vimrc coc.vimrc replace.vimrc key-hints.vimrc
 }
 
-if [ "${1-}" = --print-vimrc ]; then
-    print_vimrc
-    exit
-fi
+update_coc=0
+case ${1-} in
+    --print-vimrc)
+        print_vimrc
+        exit
+        ;;
+    --update-coc) update_coc=1 ;;
+esac
 
 vim_home=$HOME
 vim_dir="$vim_home/.vim"
@@ -94,6 +98,68 @@ if [ -n "$markdown_preview_backup" ]; then
     run_plug -c 'execute "source " . fnameescape(g:plugs["markdown-preview.nvim"].dir . "autoload/mkdp/util.vim")' \
         -c 'if !mkdp#util#server_ready() | echom "Markdown Preview server could not be installed." | cquit | endif'
 fi
+
+cat > "$setup_dir/coc.vim" <<'VIM'
+scriptencoding utf-8
+
+if !has_key(g:plugs, 'coc.nvim')
+    finish
+endif
+
+source coc.vimrc
+let s:extensions_dir = coc#util#get_data_home() . '/extensions'
+let s:missing = VimConfigMissingCocExtensions(s:extensions_dir, g:coc_global_extensions)
+if empty(s:missing) && $VIM_CONFIG_UPDATE_COC !=# '1'
+    finish
+endif
+if !executable('npm')
+    echom 'Install npm for Coc extension setup.'
+    cquit
+endif
+
+" Disable Coc's background install while setup runs the synchronous commands.
+let g:coc_global_extensions = []
+let g:coc_config_home = getcwd()
+execute 'source ' . fnameescape(g:plugs['coc.nvim'].dir . 'plugin/coc.vim')
+if !coc#rpc#ready()
+    echom 'Could not start Coc for extension setup.'
+    cquit
+endif
+
+if !empty(s:missing)
+    execute 'CocInstall -sync ' . join(s:missing)
+    let s:missing = VimConfigMissingCocExtensions(s:extensions_dir, s:missing)
+    if !empty(s:missing)
+        echom 'Coc could not install ' . join(s:missing, ', ') . '.'
+        cquit
+    endif
+endif
+if $VIM_CONFIG_UPDATE_COC ==# '1'
+    " Request the progress buffer so setup can surface individual failures.
+    call coc#rpc#request('updateExtensions', [v:false])
+    let s:started = reltime()
+    while getline(1) !=# 'Update finished' && reltimefloat(reltime(s:started)) < 5
+        sleep 20m
+    endwhile
+    if getline(1) !=# 'Update finished'
+        echom 'Could not confirm that Coc finished updating extensions.'
+        cquit
+    endif
+    let s:failed = filter(getline(3, '$'), {_, line -> line =~# '^- ✗ '})
+    if !empty(s:failed)
+        echom join(s:failed, "\n")
+        cquit
+    endif
+endif
+VIM
+if ! VIM_CONFIG_UPDATE_COC="$update_coc" NVIM_COC_LOG_FILE="$setup_dir/coc.log" NVIM_COC_LOG_LEVEL=error \
+    run_plug -S "$setup_dir/coc.vim"; then
+    if [ -s "$setup_dir/coc.log" ]; then
+        cat "$setup_dir/coc.log" >&2
+    fi
+    exit 1
+fi
+
 cp coc-settings.json "$vim_dir/coc-settings.json"
 cp "$setup_dir/vimrc" "$vim_home/.vimrc"
 if [ -n "$markdown_preview_backup" ]; then

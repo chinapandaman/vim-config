@@ -124,14 +124,6 @@ check_plugins() {
     printf '  %s of %s configured Vim plugins match.\n' "$installed" "$declared"
 }
 
-check_extension() {
-    if [ -s "$coc_dir/extensions/node_modules/$1/package.json" ]; then
-        report OK "$1"
-    else
-        report "$2" "$1. $3"
-    fi
-}
-
 printf '%s\n' 'Requirements'
 vim_ready=0
 if ! command -v vim >/dev/null 2>&1; then
@@ -156,6 +148,7 @@ elif node -e '
 else
     report UPDATE "Node.js $(node --version) needs to be $minimum_node or newer. Use a patched LTS release."
 fi
+check_command npm MISSING 'Install npm for Coc extension setup.'
 check_command git MISSING 'Install Git for plugin setup and Git integration.'
 check_command curl MISSING 'Install curl for the vim-plug bootstrap.'
 check_command rg MISSING 'Install ripgrep for F and \ag.'
@@ -170,10 +163,23 @@ check_file "$vim_dir/coc-settings.json" '~/.vim/coc-settings.json' coc-settings.
 check_plugins
 
 printf '\n%s\n' 'Coc extensions'
-check_extension coc-pairs SETUP 'Open Vim once so Coc can install it.'
-for extension in coc-highlight coc-pyright coc-go coc-tsserver coc-yaml; do
-    check_extension "$extension" OPTIONAL "Install with :CocInstall $extension."
-done
+if [ "$vim_ready" -eq 0 ]; then
+    report CHECK 'Configured Coc extension checks require a supported Vim.'
+elif VIM_CONFIG_STATUS_EXTENSIONS="$check_dir/extensions" VIM_CONFIG_STATUS_COC_DIR="$coc_dir" probe_vim \
+    -c 'source coc.vimrc' \
+    -c 'let g:missing_coc_extensions = VimConfigMissingCocExtensions($VIM_CONFIG_STATUS_COC_DIR . "/extensions", g:coc_global_extensions)' \
+    -c 'call writefile(map(copy(g:coc_global_extensions), {_, name -> (index(g:missing_coc_extensions, name) < 0 ? "OK" : "SETUP") . "\t" . name}), $VIM_CONFIG_STATUS_EXTENSIONS)'; then
+    tab=$(printf '\t')
+    while IFS="$tab" read -r state extension; do
+        if [ "$state" = OK ]; then
+            report OK "$extension"
+        else
+            report SETUP "$extension. Run sh setup.sh to install it."
+        fi
+    done < "$check_dir/extensions"
+else
+    report ERROR "Could not check Coc extension registrations in $coc_dir/extensions/package.json."
+fi
 
 printf '\n%s\n' 'Optional features and tools'
 if [ "$vim_ready" -eq 1 ] && probe_vim -c 'if !has("clipboard") | cquit | endif'; then
