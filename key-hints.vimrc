@@ -6,7 +6,6 @@ let s:common = [
       \ ['<Leader>f', 'Find files', 'Files', {-> exists(':Files') == 2}],
       \ ['<Leader>ag', 'Toggle advanced search, seeded from the clipboard', 'Advanced search', {-> exists('*SearchBuffer')}],
       \ ['<Leader>m', 'Toggle NERDTree', 'Tree', {-> exists(':NERDTreeToggle') == 2}],
-      \ ['<Leader>d', 'Diff the unnamed register and clipboard', 'Diff', {-> has('clipboard')}],
       \ [':noh', 'Clear search highlighting', 'Clear search', {-> v:hlsearch && !empty(@/)}],
       \ ]
 let s:file_context = [
@@ -28,6 +27,7 @@ let s:file = [
       \ ['zz', 'Center the view on the current line', 'Center', {-> 1}],
       \ ]
 let s:visual = [
+      \ ['<Leader>d', 'Diff the selection against the clipboard', 'Diff', {-> has('clipboard')}],
       \ ['<Leader>cp', 'Copy the selection to the clipboard', 'Copy', {-> has('clipboard')}],
       \ ['//', 'Search for the selected text', 'Search selection', {-> 1}],
       \ ['<Leader>gf', 'Open the selected lines on GitHub', 'GitHub', {-> s:GithubHint()}],
@@ -54,6 +54,10 @@ let s:replace = [
       \ ['<Leader>S', 'Replace every match in the buffer', v:null, {-> 1}],
       \ ['<Leader>u', 'Clear the current field', v:null, {-> line('.') <= 2}],
       \ ['q', 'Close find and replace', v:null, {-> 1}],
+      \ ]
+let s:clipboard_diff = [
+      \ ['<Tab>', 'Switch between the comparison panes', 'Switch pane', {-> winnr('$') > 1}],
+      \ ['q', 'Close the clipboard diff tab', 'Close diff', {-> exists('t:vim_config_clipboard_diff_source')}],
       \ ]
 let s:tree = [
       \ ['+', 'Widen NERDTree', 'Widen', {-> winwidth(0) < &columns}],
@@ -186,6 +190,8 @@ function! s:Hints(mode, compact) abort
   endif
   if a:mode ==# 'x'
     let l:items = s:visual
+  elseif get(b:, 'vim_config_clipboard_diff', 0)
+    let l:items = s:clipboard_diff
   elseif exists('b:vim_config_replace')
     let l:items = s:replace
   elseif exists('b:search_root')

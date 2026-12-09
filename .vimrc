@@ -62,37 +62,67 @@ let g:ale_linters={
 highlight ALEError cterm=underline
 highlight ALEWarning cterm=underline
 
-function! DiffYankAndClipboard()
-    " Get the syntax highlighting of the current file
-    let l:syntax = &syntax
+function! s:VisualSelectionLines() abort
+    let l:register = getreginfo('z')
+    let l:unnamed = getreginfo('"')
+    let l:view = winsaveview()
+    try
+        " Let Vim interpret the active selection, including blockwise yanks.
+        silent noautocmd lockmarks keepjumps normal! "zy
+        return getreg('z', 1, 1)
+    finally
+        call setreg('z', l:register)
+        call setreg('"', {'points_to': get(l:unnamed, 'points_to', '0')})
+        call winrestview(l:view)
+    endtry
+endfunction
 
-    " Check if the scratch buffers already exist
-    let s:left_buf = bufexists('Yank') ? bufnr('Yank') : -1
-    let s:right_buf = bufexists('Clipboard') ? bufnr('Clipboard') : -1
+function! s:CloseClipboardDiff() abort
+    let l:source = get(t:, 'vim_config_clipboard_diff_source', 0)
+    if l:source
+        tabclose
+        call win_gotoid(l:source)
+    endif
+endfunction
 
-    " If both buffers exist, close them and return (toggle behavior)
-    if s:left_buf > 0 && s:right_buf > 0
-        execute 'bd! ' . s:left_buf
-        execute 'bd! ' . s:right_buf
+function! s:SetupClipboardDiffPane(label, lines, syntax) abort
+    setlocal buftype=nofile bufhidden=wipe nobuflisted noswapfile
+    execute 'silent keepalt file ' . fnameescape(printf('[%s %d]', a:label, bufnr('%')))
+    call setline(1, a:lines)
+    let &l:syntax = a:syntax
+    setlocal nomodified nomodifiable
+    let b:vim_config_clipboard_diff = 1
+    nnoremap <buffer> <Tab> <Cmd>wincmd w<CR>
+    nnoremap <buffer> <S-Tab> <Cmd>wincmd W<CR>
+    nnoremap <buffer> q <Cmd>call <SID>CloseClipboardDiff()<CR>
+endfunction
+
+function! s:DiffSelectionAndClipboard() abort
+    if !has('clipboard')
+        echo 'Vim cannot access the system clipboard'
         return
     endif
 
-    " Open left scratch buffer for yanked text
-    vnew Yank
-    setlocal buftype=nofile bufhidden=wipe nobuflisted noswapfile
-    call setline(1, split(getreg('"'), "\n"))
-    execute 'setlocal syntax=' . l:syntax
-    diffthis
-
-    " Open right scratch buffer for clipboard text
-    vnew Clipboard
-    setlocal buftype=nofile bufhidden=wipe nobuflisted noswapfile
-    call setline(1, split(getreg('+'), "\n"))
-    execute 'setlocal syntax=' . l:syntax
-    diffthis
-
-    " Move back to the left buffer
-    wincmd h
+    let l:syntax = empty(&l:syntax) ? &l:filetype : &l:syntax
+    let l:clipboard = getreg('+', 1, 1)
+    let l:selection = s:VisualSelectionLines()
+    let l:source = win_getid()
+    keepalt tabnew
+    let t:vim_config_clipboard_diff_source = l:source
+    let l:complete = 0
+    try
+        call s:SetupClipboardDiffPane('Selection', l:selection, l:syntax)
+        keepalt rightbelow vnew
+        call s:SetupClipboardDiffPane('Clipboard', l:clipboard, l:syntax)
+        diffthis
+        wincmd h
+        diffthis
+        let l:complete = 1
+    finally
+        if !l:complete
+            call s:CloseClipboardDiff()
+        endif
+    endtry
 endfunction
 
 function! OpenGithubFile() range
@@ -141,7 +171,7 @@ set foldlevelstart=20
 vnoremap <Leader>cp "+y
 nnoremap <Leader>p :let @+=expand('%:.')<CR>
 vnoremap // y/\V<C-R>=escape(@",'/\')<CR><CR>
-nnoremap <Leader>d :call DiffYankAndClipboard()<CR>
+xnoremap <Leader>d <Cmd>call <SID>DiffSelectionAndClipboard()<CR>
 nnoremap <Leader>gf <Cmd>call OpenGithubFile()<CR>
 xnoremap <Leader>gf :call OpenGithubFile()<CR>
 
