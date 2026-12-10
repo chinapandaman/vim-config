@@ -1,6 +1,6 @@
 " plugins
 call plug#begin()
-    Plug 'dracula/vim'
+    Plug 'sainnhe/everforest'
     Plug 'vim-airline/vim-airline'
     Plug 'luochen1990/rainbow'
     Plug 'tpope/vim-fugitive'

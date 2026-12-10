@@ -8,7 +8,9 @@ set background=dark
 set hlsearch
 set termguicolors
 set backspace=indent,eol,start
-colorscheme dracula
+let g:everforest_background = 'soft' " 'hard', 'medium', or 'soft'
+let g:everforest_better_performance = 1
+colorscheme everforest
 let g:airline_powerline_fonts = 1
 let g:auto_save = 1
 set directory^=$HOME/.vim/tmp//
