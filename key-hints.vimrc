@@ -2,7 +2,8 @@ scriptencoding utf-8
 
 " Each row has a key, a description, an optional statusline label, and a check.
 let s:common = [
-      \ ['F', 'Global fuzzy search (use a leading quote for an exact match)', 'Fuzzy search', {-> exists(':Rg') == 2 && executable('rg')}],
+      \ ['F', 'Global fuzzy search (use a leading quote for an exact match)', 'Fuzzy search',
+      \   {-> exists(':Rg') == 2 && executable('rg') && !get(maparg('F', 'n', 0, 1), 'buffer', 0)}],
       \ ['<Leader>f', 'Find files', 'Files', {-> exists(':Files') == 2}],
       \ ['<Leader>ag', 'Toggle advanced search, seeded from the clipboard', 'Advanced search', {-> exists('*SearchBuffer')}],
       \ ['<Leader>m', 'Toggle NERDTree', 'Tree', {-> exists(':NERDTreeToggle') == 2}],
